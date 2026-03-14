@@ -1,0 +1,272 @@
+// client/src/pages/admin/AdminReport.jsx
+import { useState, useEffect } from 'react';
+import Sidebar from '../../components/Sidebar';
+import { API } from '../../context/AuthContext';
+
+const RISK_COLORS = { high: 'var(--high)', medium: 'var(--medium)', low: 'var(--low)' };
+const DEPT_COLORS = ['#6366f1','#0ea5e9','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899'];
+
+function MiniBar({ value, max, color, label, sub }) {
+  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12 }}>
+        <span style={{ color: 'var(--text)' }}>{label}</span>
+        <span style={{ color: 'var(--text-muted)' }}>{sub}</span>
+      </div>
+      <div style={{ background: 'var(--border)', borderRadius: 4, height: 6, overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 4, transition: 'width 0.5s' }} />
+      </div>
+    </div>
+  );
+}
+
+function DonutChart({ data }) {
+  const total = data.reduce((s, d) => s + d.value, 0);
+  if (total === 0) return <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, padding: 30 }}>No data</div>;
+
+  let cumAngle = -Math.PI / 2;
+  const cx = 80, cy = 80, r = 60, inner = 38;
+
+  const segments = data.map((d, i) => {
+    const angle = (d.value / total) * 2 * Math.PI;
+    const x1 = cx + r * Math.cos(cumAngle);
+    const y1 = cy + r * Math.sin(cumAngle);
+    cumAngle += angle;
+    const x2 = cx + r * Math.cos(cumAngle);
+    const y2 = cy + r * Math.sin(cumAngle);
+    const xi1 = cx + inner * Math.cos(cumAngle - angle);
+    const yi1 = cy + inner * Math.sin(cumAngle - angle);
+    const xi2 = cx + inner * Math.cos(cumAngle);
+    const yi2 = cy + inner * Math.sin(cumAngle);
+    const large = angle > Math.PI ? 1 : 0;
+    return {
+      ...d,
+      path: `M ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} L ${xi2} ${yi2} A ${inner} ${inner} 0 ${large} 0 ${xi1} ${yi1} Z`,
+    };
+  });
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+      <svg width={160} height={160} viewBox="0 0 160 160">
+        {segments.map((s, i) => (
+          <path key={i} d={s.path} fill={s.color} stroke="var(--surface)" strokeWidth="2" />
+        ))}
+        <text x={cx} y={cy - 5} textAnchor="middle" fontSize="18" fontWeight="700" fill="var(--text)">{total}</text>
+        <text x={cx} y={cy + 14} textAnchor="middle" fontSize="10" fill="var(--text-muted)">students</text>
+      </svg>
+      <div style={{ flex: 1 }}>
+        {data.map((d, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <div style={{ width: 10, height: 10, borderRadius: 2, background: d.color, flexShrink: 0 }} />
+            <div style={{ flex: 1 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                <span>{d.label}</span>
+                <span style={{ fontWeight: 600, color: d.color }}>{d.value}</span>
+              </div>
+              <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                {total > 0 ? Math.round((d.value / total) * 100) : 0}%
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DeptTable({ rows }) {
+  if (!rows?.length) return <div style={{ color: 'var(--text-muted)', fontSize: 13, padding: 16 }}>No data</div>;
+  const maxTotal = Math.max(...rows.map(r => r.total), 1);
+  return (
+    <div>
+      {rows.map((r, i) => {
+        const highPct   = r.total > 0 ? (r.high   / r.total) * 100 : 0;
+        const medPct    = r.total > 0 ? (r.medium / r.total) * 100 : 0;
+        const lowPct    = r.total > 0 ? (r.low    / r.total) * 100 : 0;
+        return (
+          <div key={r.dept} style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: DEPT_COLORS[i % DEPT_COLORS.length] }}>{r.dept}</span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.total} students · {r.unpredicted} unpredicted</span>
+            </div>
+            <div style={{ display: 'flex', borderRadius: 4, overflow: 'hidden', height: 10 }}>
+              <div style={{ width: `${highPct}%`, background: 'var(--high)' }} title={`High: ${r.high}`} />
+              <div style={{ width: `${medPct}%`, background: 'var(--medium)' }} title={`Medium: ${r.medium}`} />
+              <div style={{ width: `${lowPct}%`, background: 'var(--low)' }} title={`Low: ${r.low}`} />
+              {r.unpredicted > 0 && <div style={{ flex: 1, background: 'var(--border)' }} title={`Unpredicted: ${r.unpredicted}`} />}
+            </div>
+            <div style={{ display: 'flex', gap: 12, marginTop: 4, fontSize: 10, color: 'var(--text-muted)' }}>
+              <span>🔴 {r.high}</span>
+              <span>🟡 {r.medium}</span>
+              <span>🟢 {r.low}</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function AdminReport() {
+  const [data, setData]       = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState('');
+
+  useEffect(() => {
+    API.get('/reports/admin')
+      .then(r => setData(r.data))
+      .catch(e => setError(e.response?.data?.message || 'Failed to load report'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const rb = data?.risk_breakdown || { high: 0, medium: 0, low: 0 };
+  const donutData = [
+    { label: 'High Risk',  value: rb.high   || 0, color: 'var(--high)' },
+    { label: 'Medium Risk',value: rb.medium || 0, color: 'var(--medium)' },
+    { label: 'Safe',       value: rb.low    || 0, color: 'var(--low)' },
+  ];
+
+  const intStatus = data?.intervention_status || {};
+
+  return (
+    <div className="app-layout">
+      <Sidebar />
+      <main className="main-content fade-in">
+
+        <div className="page-header-row" style={{ marginBottom: 20 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>System Analytics Report</h2>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+              {data ? `Generated ${new Date(data.generated_at).toLocaleString()}` : 'Loading...'}
+            </p>
+          </div>
+        </div>
+
+        {error && <div className="alert alert-danger">{error}</div>}
+        {loading && <div className="spinner" />}
+
+        {!loading && data && (
+          <>
+            {/* Top stat row */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, marginBottom: 24 }}>
+              {[
+                { label: 'Total Students',    value: data.totals.students,      color: 'var(--accent)' },
+                { label: 'Faculty',            value: data.totals.faculty,       color: '#6366f1' },
+                { label: 'Counselors',         value: data.totals.counselor,     color: '#0ea5e9' },
+                { label: 'Interventions',      value: data.totals.interventions, color: 'var(--medium)' },
+                { label: 'Prediction Runs',    value: data.totals.prediction_runs, color: 'var(--low)' },
+              ].map(({ label, value, color }) => (
+                <div key={label} className="card" style={{ padding: '14px', textAlign: 'center' }}>
+                  <div style={{ fontSize: 26, fontWeight: 700, color }}>{value ?? '—'}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>{label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Main grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+
+              {/* Risk donut */}
+              <div className="card">
+                <div className="card-title" style={{ marginBottom: 16 }}>Overall Risk Breakdown</div>
+                <DonutChart data={donutData} />
+              </div>
+
+              {/* Dept breakdown */}
+              <div className="card">
+                <div className="card-title" style={{ marginBottom: 16 }}>Risk by Department</div>
+                <DeptTable rows={data.dept_breakdown} />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+
+              {/* Intervention status */}
+              <div className="card">
+                <div className="card-title" style={{ marginBottom: 14 }}>Intervention Status</div>
+                {Object.entries(intStatus).map(([status, count]) => (
+                  <MiniBar
+                    key={status}
+                    label={status}
+                    sub={`${count} cases`}
+                    value={count}
+                    max={data.totals.interventions || 1}
+                    color={
+                      status === 'Completed' ? 'var(--low)' :
+                      status === 'In Progress' ? 'var(--accent)' :
+                      status === 'Pending' ? 'var(--medium)' :
+                      'var(--border)'
+                    }
+                  />
+                ))}
+              </div>
+
+              {/* Avg CGPA by dept */}
+              <div className="card">
+                <div className="card-title" style={{ marginBottom: 14 }}>Avg CGPA by Department</div>
+                {(data.avg_cgpa_by_dept || []).map((d, i) => (
+                  <MiniBar
+                    key={d.dept}
+                    label={d.dept}
+                    sub={`${d.avg_cgpa} / 10`}
+                    value={d.avg_cgpa}
+                    max={10}
+                    color={
+                      d.avg_cgpa >= 7 ? 'var(--low)' :
+                      d.avg_cgpa >= 5 ? 'var(--medium)' :
+                      'var(--high)'
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+
+              {/* Semester distribution */}
+              <div className="card">
+                <div className="card-title" style={{ marginBottom: 14 }}>Semester Distribution</div>
+                {(data.semester_distribution || []).sort((a, b) => a.sem.localeCompare(b.sem)).map(({ sem, count }) => (
+                  <MiniBar
+                    key={sem}
+                    label={sem}
+                    sub={`${count} students`}
+                    value={count}
+                    max={data.totals.students || 1}
+                    color="var(--accent)"
+                  />
+                ))}
+              </div>
+
+              {/* Data submission */}
+              <div className="card">
+                <div className="card-title" style={{ marginBottom: 14 }}>Data Readiness</div>
+                <div style={{ marginBottom: 20 }}>
+                  <MiniBar
+                    label="Subjects with marks uploaded"
+                    sub={`${data.subjects_with_marks?.submitted || 0} / ${data.subjects_with_marks?.total || 0}`}
+                    value={data.subjects_with_marks?.submitted || 0}
+                    max={data.subjects_with_marks?.total || 1}
+                    color="var(--accent)"
+                  />
+                </div>
+                <div className="divider" style={{ margin: '12px 0' }} />
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>Recent prediction runs</div>
+                {(data.recent_runs || []).slice(0, 4).map((r, i) => (
+                  <div key={r._id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: i < 3 ? '1px solid var(--border)' : 'none', fontSize: 12 }}>
+                    <span style={{ color: 'var(--text)' }}>{r.dept} · {r.students_processed} students</span>
+                    <span style={{ color: 'var(--text-muted)' }}>{new Date(r.created_at).toLocaleDateString()}</span>
+                  </div>
+                ))}
+                {(!data.recent_runs || data.recent_runs.length === 0) && (
+                  <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>No runs yet</div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

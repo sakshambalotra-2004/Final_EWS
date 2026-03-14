@@ -10,6 +10,11 @@ export default function ChatTranscript() {
   const [selected, setSelected] = useState(null);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState('');
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenError, setRegenError] = useState('');
+  const [manualText, setManualText] = useState('');
+  const [savingManual, setSavingManual] = useState(false);
+  const [manualError, setManualError] = useState('');
 
   useEffect(() => {
     const fetch = intervention_id
@@ -24,6 +29,15 @@ export default function ChatTranscript() {
       .catch(() => setError('Failed to load chat history'))
       .finally(() => setLoading(false));
   }, [intervention_id, session_id]);
+
+  // Sync manualText when a session is selected
+  useEffect(() => {
+    if (!selected) return;
+    const manual = selected.summary?.manual?.text || '';
+    const ai = selected.summary?.overall_summary || '';
+    setManualText(manual || ai || '');
+    setManualError('');
+  }, [selected]);
 
   const fmt     = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const fmtDate = (ts) => new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
@@ -80,7 +94,7 @@ export default function ChatTranscript() {
 
             {/* Transcript + Summary */}
             {selected && (
-              <div style={{ display: 'grid', gridTemplateColumns: selected.summary ? '1fr 360px' : '1fr', gap: 16 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 360px', gap: 16 }}>
 
                 {/* Messages */}
                 <div className="card" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -113,29 +127,67 @@ export default function ChatTranscript() {
                   })}
                 </div>
 
-                {/* Summary */}
-                {selected.summary && (
-                  <div className="card" style={{ maxHeight: '75vh', overflowY: 'auto' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-                      <span style={{ fontSize: 18 }}>🤖</span>
-                      <div className="card-title" style={{ margin: 0 }}>AI Summary</div>
+                {/* Summary (always show a summary panel so regenerate is available for previous sessions) */}
+                <div className="card" style={{ maxHeight: '75vh', overflowY: 'auto' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 18 }}>📝</span>
+                      <div className="card-title" style={{ margin: 0 }}>Summary (manual)</div>
                     </div>
-                    {selected.summary.overall_summary && (
-                      <div style={{ background: 'var(--surface2)', borderRadius: 8, padding: 12, marginBottom: 14, fontSize: 13, lineHeight: 1.6 }}>
-                        {selected.summary.overall_summary}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button className="btn btn-primary btn-sm" onClick={async () => {
+                        // Save manual summary
+                        setManualError('');
+                        if (!selected) return setManualError('No session selected');
+                        if (!manualText || manualText.trim().length === 0) return setManualError('Summary cannot be empty');
+                        setSavingManual(true);
+                        try {
+                          const res = await API.put(`/chat/${selected._id}/manual-summary`, { text: manualText });
+                          if (res.data && res.data.summary) {
+                            setSelected(prev => ({ ...prev, summary: res.data.summary }));
+                            setSessions(prev => prev.map(s => s._id === selected._id ? { ...s, summary: res.data.summary } : s));
+                          }
+                        } catch (e) {
+                          console.error('Save manual summary failed', e.response?.data || e.message);
+                          setManualError(e.response?.data?.message || e.message || 'Save failed');
+                        } finally { setSavingManual(false); }
+                      }} disabled={savingManual}>
+                        {savingManual ? 'Saving...' : 'Save Manual Summary'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* If there's an existing summary, show it. Otherwise show a helpful placeholder and keep regenerate available */}
+                  <div style={{ padding: 12 }}>
+                    {/* Manual summary editor / display */}
+                    {manualError && <div className="alert alert-danger" style={{ marginBottom: 10 }}>{manualError}</div>}
+                    {selected.summary?.manual ? (
+                      <>
+                        <div style={{ fontSize: 13, marginBottom: 8, color: 'var(--text-muted)' }}>Manual summary saved by {selected.summary.manual.counselor_name || 'counselor'} on {selected.summary.manual.created_at ? new Date(selected.summary.manual.created_at).toLocaleString() : ''}</div>
+                        <div style={{ background: 'var(--surface2)', borderRadius: 8, padding: 12, marginBottom: 14, fontSize: 13, lineHeight: 1.6 }}>{selected.summary.manual.text}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>You can edit the manual summary below and click Save to update it.</div>
+                        <textarea value={manualText} onChange={e => setManualText(e.target.value)} style={{ width: '100%', minHeight: 120, marginTop: 8, padding: 8 }} />
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>No manual summary yet. You can write one below (prefilled from AI summary) and click Save to persist.</div>
+                        <textarea value={manualText} onChange={e => setManualText(e.target.value)} style={{ width: '100%', minHeight: 160, marginTop: 8, padding: 8 }} />
+                      </>
+                    )}
+                    {/* Show AI-derived fields as read-only guidance (hidden if manual present) */}
+                    {!selected.summary?.manual && selected.summary && (
+                      <div style={{ marginTop: 12 }}>
+                        {selected.summary.overall_summary && (
+                          <div style={{ fontSize: 13, marginBottom: 10 }}>
+                            <strong>AI (suggested) summary:</strong>
+                            <div style={{ background: 'var(--surface3)', borderRadius: 6, padding: 10, marginTop: 6 }}>{selected.summary.overall_summary}</div>
+                          </div>
+                        )}
                       </div>
                     )}
-                    {selected.summary.emotional_state && (
-                      <div style={{ marginBottom: 12 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 5 }}>Emotional State</div>
-                        <div style={{ fontSize: 13, padding: '7px 11px', background: 'var(--medium-bg)', borderRadius: 8, color: 'var(--medium)' }}>
-                          {selected.summary.emotional_state}
-                        </div>
-                      </div>
-                    )}
-                    {selected.summary.problems_identified?.length > 0 && (
-                      <div style={{ marginBottom: 12 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 5 }}>Problems Identified</div>
+                    {selected.summary?.problems_identified?.length > 0 && !selected.summary?.manual && (
+                      <div style={{ marginTop: 12 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 5 }}>AI Problems Identified (suggested)</div>
                         {selected.summary.problems_identified.map((p, i) => (
                           <div key={i} style={{ display: 'flex', gap: 7, marginBottom: 4 }}>
                             <span style={{ color: 'var(--high)' }}>•</span>
@@ -144,30 +196,8 @@ export default function ChatTranscript() {
                         ))}
                       </div>
                     )}
-                    {selected.summary.academic_issues?.length > 0 && (
-                      <div style={{ marginBottom: 12 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 5 }}>Academic Issues</div>
-                        {selected.summary.academic_issues.map((a, i) => (
-                          <div key={i} style={{ display: 'flex', gap: 7, marginBottom: 4 }}>
-                            <span style={{ color: 'var(--medium)' }}>•</span>
-                            <span style={{ fontSize: 13, lineHeight: 1.5 }}>{a}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {selected.summary.recommended_steps?.length > 0 && (
-                      <div style={{ marginBottom: 12 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 5 }}>Recommended Next Steps</div>
-                        {selected.summary.recommended_steps.map((s, i) => (
-                          <div key={i} style={{ display: 'flex', gap: 7, marginBottom: 4 }}>
-                            <span style={{ color: 'var(--low)', fontWeight: 700 }}>{i + 1}.</span>
-                            <span style={{ fontSize: 13, lineHeight: 1.5 }}>{s}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
-                )}
+                </div>
               </div>
             )}
           </div>

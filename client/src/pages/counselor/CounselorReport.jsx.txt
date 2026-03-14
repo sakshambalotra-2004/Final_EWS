@@ -1,0 +1,270 @@
+// client/src/pages/counselor/CounselorReport.jsx
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import Sidebar from '../../components/Sidebar';
+import { API } from '../../context/AuthContext';
+
+const RISK_CONFIG = {
+  high:    { label: 'High Risk',    color: 'var(--high)',   bg: 'var(--high-bg)',   badge: 'risk-high',   icon: '🔴' },
+  medium:  { label: 'Medium Risk',  color: 'var(--medium)', bg: 'var(--medium-bg)', badge: 'risk-medium', icon: '🟡' },
+  low:     { label: 'Safe',         color: 'var(--low)',    bg: 'var(--low-bg)',    badge: 'risk-low',    icon: '🟢' },
+  unknown: { label: 'No Prediction',color: 'var(--text-muted)', bg: 'var(--surface2)', badge: '', icon: '⚪' },
+};
+
+function Bar({ value, max = 100, color }) {
+  const pct = Math.min(100, Math.max(0, (value / max) * 100));
+  return (
+    <div style={{ background: 'var(--border)', borderRadius: 4, height: 5, width: '100%', overflow: 'hidden' }}>
+      <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 4, transition: 'width 0.4s' }} />
+    </div>
+  );
+}
+
+function StatPill({ label, value, color }) {
+  return (
+    <div style={{ textAlign: 'center' }}>
+      <div style={{ fontSize: 18, fontWeight: 700, color: color || 'var(--text)' }}>{value ?? '—'}</div>
+      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 1 }}>{label}</div>
+    </div>
+  );
+}
+
+function StudentCard({ s, onIntervene }) {
+  const cfg = RISK_CONFIG[s.risk_level] || RISK_CONFIG.unknown;
+  return (
+    <div
+      className="card"
+      style={{
+        borderLeft: `3px solid ${cfg.color}`,
+        padding: '14px 16px',
+        marginBottom: 10,
+        transition: 'box-shadow 0.15s',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+        {/* Avatar */}
+        <div style={{
+          width: 38, height: 38, borderRadius: '50%',
+          background: cfg.bg, display: 'flex', alignItems: 'center',
+          justifyContent: 'center', fontSize: 14, fontWeight: 700, color: cfg.color,
+          flexShrink: 0
+        }}>
+          {s.name?.charAt(0)?.toUpperCase()}
+        </div>
+
+        {/* Main info */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>{s.name}</span>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.student_id}</span>
+            <span className={`risk-badge ${cfg.badge}`} style={{ fontSize: 11 }}>{cfg.icon} {cfg.label}</span>
+            {s.risk_score !== null && (
+              <span style={{ fontSize: 11, color: cfg.color, fontWeight: 600 }}>
+                Score: {Math.round(s.risk_score)}
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 8 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Sem {s.semester} · CGPA {s.past_cgpa}</span>
+            {s.interventions > 0 && (
+              <span style={{ fontSize: 12, color: 'var(--accent)' }}>
+                {s.interventions} intervention{s.interventions > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+
+          {/* Metric bars */}
+          {s.marks_count > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px 16px' }}>
+              {[
+                { label: 'Attendance', val: s.attendance_avg, warn: 75 },
+                { label: 'CA Marks',   val: s.ca_avg,         warn: 40 },
+                { label: 'Midterm',    val: s.midterm_avg,    warn: 40 },
+              ].map(({ label, val, warn }) => (
+                <div key={label}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{label}</span>
+                    <span style={{ fontSize: 10, fontWeight: 600, color: val !== null && val < warn ? 'var(--high)' : 'var(--text)' }}>
+                      {val !== null ? `${val}%` : '—'}
+                    </span>
+                  </div>
+                  {val !== null && (
+                    <Bar
+                      value={val}
+                      color={val >= warn ? 'var(--low)' : val >= warn * 0.7 ? 'var(--medium)' : 'var(--high)'}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Action */}
+        <button
+          className="btn btn-sm"
+          style={{ flexShrink: 0, fontSize: 12, padding: '6px 12px' }}
+          onClick={() => onIntervene(s)}
+        >
+          Intervene
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function CounselorReport() {
+  const [data, setData]         = useState(null);
+  const [loading, setLoading]   = useState(true);
+  const [error, setError]       = useState('');
+  const [activeTab, setActiveTab] = useState('high');
+  const [search, setSearch]     = useState('');
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    API.get('/reports/counselor')
+      .then(r => setData(r.data))
+      .catch(e => setError(e.response?.data?.message || 'Failed to load report'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleIntervene = (s) => {
+    navigate('/counselor/interventions', { state: { prefill_student_id: s.student_id, prefill_name: s.name } });
+  };
+
+  const filterStudents = (list) =>
+    search
+      ? list.filter(s =>
+          s.name?.toLowerCase().includes(search.toLowerCase()) ||
+          s.student_id?.toLowerCase().includes(search.toLowerCase())
+        )
+      : list;
+
+  const cats = data?.categories || { high: [], medium: [], low: [] };
+  const summary = data?.summary || {};
+  const tabs = [
+    { key: 'high',   label: '🔴 High Risk',   count: cats.high?.length   || 0 },
+    { key: 'medium', label: '🟡 Medium Risk',  count: cats.medium?.length || 0 },
+    { key: 'low',    label: '🟢 Safe',         count: cats.low?.length    || 0 },
+  ];
+
+  const currentList = filterStudents(cats[activeTab] || []);
+
+  return (
+    <div className="app-layout">
+      <Sidebar />
+      <main className="main-content fade-in">
+
+        {/* Header */}
+        <div className="page-header-row" style={{ marginBottom: 20 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Student Risk Report</h2>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+              {data?.dept} Department · {data?.total_students} students
+              {data?.last_run && ` · Last run ${new Date(data.last_run.created_at).toLocaleDateString()}`}
+            </p>
+          </div>
+          <button className="btn btn-primary btn-sm" onClick={() => navigate('/counselor/predict')}>
+            Run New Prediction
+          </button>
+        </div>
+
+        {error && <div className="alert alert-danger">{error}</div>}
+        {loading && <div className="spinner" />}
+
+        {!loading && data && (
+          <>
+            {/* Summary stats */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 20 }}>
+              {[
+                { label: 'Total Students', value: data.total_students,          color: 'var(--accent)' },
+                { label: 'High Risk',       value: summary.high,                 color: 'var(--high)' },
+                { label: 'Medium Risk',     value: summary.medium,               color: 'var(--medium)' },
+                { label: 'Safe',            value: summary.low,                  color: 'var(--low)' },
+                { label: 'Avg Attendance',  value: summary.avg_attendance + '%', color: summary.avg_attendance < 75 ? 'var(--medium)' : 'var(--low)' },
+                { label: 'Interventions',   value: summary.total_interventions,  color: 'var(--accent)' },
+              ].map(({ label, value, color }) => (
+                <div key={label} className="card" style={{ padding: '12px 14px', textAlign: 'center' }}>
+                  <div style={{ fontSize: 20, fontWeight: 700, color }}>{value ?? '—'}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>{label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Risk bar visual */}
+            <div className="card" style={{ padding: '14px 18px', marginBottom: 20 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>Risk distribution</div>
+              <div style={{ display: 'flex', borderRadius: 8, overflow: 'hidden', height: 16 }}>
+                {[
+                  { key: 'high',   color: 'var(--high)',   count: summary.high   || 0 },
+                  { key: 'medium', color: 'var(--medium)', count: summary.medium || 0 },
+                  { key: 'low',    color: 'var(--low)',    count: summary.low    || 0 },
+                ].map(({ key, color, count }) => {
+                  const pct = data.total_students > 0 ? (count / data.total_students) * 100 : 0;
+                  return (
+                    <div key={key} title={`${key}: ${count}`}
+                      style={{ width: `${pct}%`, background: color, transition: 'width 0.5s' }} />
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', gap: 16, marginTop: 8, fontSize: 11, color: 'var(--text-muted)' }}>
+                {[
+                  { label: 'High',   color: 'var(--high)',   val: summary.high   || 0 },
+                  { label: 'Medium', color: 'var(--medium)', val: summary.medium || 0 },
+                  { label: 'Safe',   color: 'var(--low)',    val: summary.low    || 0 },
+                ].map(({ label, color, val }) => (
+                  <span key={label} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, display: 'inline-block' }} />
+                    {label}: {val}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Tabs + search */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {tabs.map(t => (
+                  <button
+                    key={t.key}
+                    onClick={() => setActiveTab(t.key)}
+                    className={`btn btn-sm ${activeTab === t.key ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{ fontSize: 12 }}
+                  >
+                    {t.label} ({t.count})
+                  </button>
+                ))}
+              </div>
+              <input
+                className="form-input"
+                placeholder="Search name or ID..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                style={{ width: 200, fontSize: 13 }}
+              />
+            </div>
+
+            {/* Student list */}
+            {currentList.length === 0 ? (
+              <div className="empty-state card">
+                <div style={{ fontSize: 28 }}>
+                  {activeTab === 'high' ? '✅' : activeTab === 'medium' ? '👍' : '🌟'}
+                </div>
+                <p style={{ marginTop: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+                  {search ? 'No students match your search.' : `No ${activeTab} risk students.`}
+                </p>
+              </div>
+            ) : (
+              <div>
+                {currentList.map(s => (
+                  <StudentCard key={s.student_id} s={s} onIntervene={handleIntervene} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

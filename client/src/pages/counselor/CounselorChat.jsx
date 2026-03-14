@@ -61,6 +61,21 @@ export default function CounselorChat() {
     socket.on('user_stop_typing', () => setTyping(false));
     socket.on('error',          ({ message }) => setError(message));
 
+    // Fetch saved session (summary/transcript) from server so transcript is visible on page load
+    (async function fetchSaved() {
+      try {
+        const saved = await API.get(`/chat/${session_id}`);
+        if (saved?.data) {
+          if (Array.isArray(saved.data.messages) && saved.data.messages.length) setMessages(saved.data.messages);
+          if (saved.data.status) setStatus(saved.data.status);
+          if (saved.data.summary) setSummary(saved.data.summary);
+        }
+      } catch (e) {
+        // non-fatal; socket will provide live messages
+        console.debug('[FETCH SAVED SESSION] failed:', e.message || e);
+      }
+    })();
+
     return () => socket.disconnect();
   }, [session_id]);
 
@@ -92,25 +107,31 @@ export default function CounselorChat() {
     try {
       const res = await API.post(`/chat/${session_id}/end`);
       console.log('[END SESSION] Response:', res.data);
-      setSummaryDebug('Response received. summary_generated=' + res.data.summary_generated + ' | summary=' + JSON.stringify(res.data.summary)?.slice(0, 100));
+      setSummaryDebug('Response received. attempting to load saved session summary...');
       setStatus('ended');
-      if (res.data.summary) {
-        setSummary(res.data.summary);
-        setSummaryDebug('');
-      } else {
-        // Summary failed on backend — try to fetch from saved session
-        setSummaryDebug('Summary null in response. Fetching saved session...');
-        try {
-          const saved = await API.get(`/chat/${session_id}`);
-          console.log('[FETCH SESSION] saved.summary:', saved.data.summary);
-          if (saved.data.summary) {
-            setSummary(saved.data.summary);
-            setSummaryDebug('');
-          } else {
-            setSummaryError('AI summary was not generated. Check GEMINI_API_KEY in backend .env and backend logs for errors.');
-            setSummaryDebug('saved.data.summary is also null/undefined');
-          }
-        } catch (fetchErr) {
+      // Always fetch the saved session to get the authoritative saved summary (handles cases where backend
+      // returned null in the direct POST response but saved a fallback summary)
+      try {
+        const saved = await API.get(`/chat/${session_id}`);
+        console.log('[FETCH SESSION] saved.summary:', saved.data.summary);
+        if (saved.data.summary) {
+          setSummary(saved.data.summary);
+          setSummaryDebug('');
+        } else if (res.data?.summary) {
+          // As a last resort use the POST response summary if present
+          setSummary(res.data.summary);
+          setSummaryDebug('');
+        } else {
+          setSummaryError('AI summary was not generated. Check GEMINI_API_KEY in backend .env and backend logs for errors.');
+          setSummaryDebug('saved.data.summary is null/undefined');
+        }
+      } catch (fetchErr) {
+        console.error('[FETCH SESSION ERROR]', fetchErr);
+        // If fetching saved session failed, but POST returned a summary, use it
+        if (res.data?.summary) {
+          setSummary(res.data.summary);
+          setSummaryDebug('');
+        } else {
           setSummaryError('Could not fetch session data: ' + fetchErr.message);
           setSummaryDebug('');
         }
@@ -165,7 +186,7 @@ export default function CounselorChat() {
         {error && <div className="alert alert-danger" style={{ margin: '8px 0', flexShrink: 0 }}>{error}</div>}
 
         {/* Body */}
-        <div style={{ flex: 1, overflow: 'hidden', display: 'grid', gridTemplateColumns: summary ? '1fr 380px' : '1fr', gap: 16, padding: '12px 0' }}>
+  <div style={{ flex: 1, overflow: 'hidden', display: 'grid', gridTemplateColumns: '1fr 380px', gap: 16, padding: '12px 0' }}>
 
           {/* Chat column */}
           <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -288,65 +309,83 @@ export default function CounselorChat() {
             )}
           </div>
 
-          {/* AI Summary */}
-          {summary && (
-            <div style={{ overflowY: 'auto' }}>
-              <div className="card fade-in" style={{ border: '1px solid var(--accent)', borderLeft: '4px solid var(--accent)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-                  <span style={{ fontSize: 18 }}>🤖</span>
-                  <div className="card-title" style={{ margin: 0 }}>AI Session Summary</div>
+          {/* Right column: show AI summary (if present) and always show transcript so the counselor can review */}
+          <div style={{ overflowY: 'auto' }}>
+            <div className="card fade-in" style={{ border: '1px solid var(--accent)', borderLeft: '4px solid var(--accent)', padding: 16 }}>
+              {summary ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                    <span style={{ fontSize: 18 }}>🤖</span>
+                    <div className="card-title" style={{ margin: 0 }}>AI Session Summary</div>
+                  </div>
+                  {summary.overall_summary && (
+                    <div style={{ background: 'var(--surface2)', borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 13, lineHeight: 1.6 }}>{summary.overall_summary}</div>
+                  )}
+                  {summary.emotional_state && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Emotional State</div>
+                      <div style={{ fontSize: 13, padding: '8px 12px', background: 'var(--medium-bg)', borderRadius: 8, color: 'var(--medium)' }}>{summary.emotional_state}</div>
+                    </div>
+                  )}
+                  {summary.problems_identified?.length > 0 && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Problems Identified</div>
+                      {summary.problems_identified.map((p, i) => (
+                        <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 5 }}>
+                          <span style={{ color: 'var(--high)' }}>•</span>
+                          <span style={{ fontSize: 13, lineHeight: 1.5 }}>{p}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {summary.academic_issues?.length > 0 && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Academic Issues</div>
+                      {summary.academic_issues.map((a, i) => (
+                        <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 5 }}>
+                          <span style={{ color: 'var(--medium)' }}>•</span>
+                          <span style={{ fontSize: 13, lineHeight: 1.5 }}>{a}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {summary.recommended_steps?.length > 0 && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Recommended Next Steps</div>
+                      {summary.recommended_steps.map((s, i) => (
+                        <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 5 }}>
+                          <span style={{ color: 'var(--low)', fontWeight: 700 }}>{i + 1}.</span>
+                          <span style={{ fontSize: 13, lineHeight: 1.5 }}>{s}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="divider" />
+                </>
+              ) : (
+                <div style={{ marginBottom: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                    <span style={{ fontSize: 18 }}>💬</span>
+                    <div className="card-title" style={{ margin: 0 }}>Transcript</div>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>No AI summary yet — transcript below.</div>
                 </div>
-                {summary.overall_summary && (
-                  <div style={{ background: 'var(--surface2)', borderRadius: 8, padding: 12, marginBottom: 16, fontSize: 13, lineHeight: 1.6 }}>
-                    {summary.overall_summary}
-                  </div>
-                )}
-                {summary.emotional_state && (
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Emotional State</div>
-                    <div style={{ fontSize: 13, padding: '8px 12px', background: 'var(--medium-bg)', borderRadius: 8, color: 'var(--medium)' }}>{summary.emotional_state}</div>
-                  </div>
-                )}
-                {summary.problems_identified?.length > 0 && (
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Problems Identified</div>
-                    {summary.problems_identified.map((p, i) => (
-                      <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 5 }}>
-                        <span style={{ color: 'var(--high)' }}>•</span>
-                        <span style={{ fontSize: 13, lineHeight: 1.5 }}>{p}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {summary.academic_issues?.length > 0 && (
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Academic Issues</div>
-                    {summary.academic_issues.map((a, i) => (
-                      <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 5 }}>
-                        <span style={{ color: 'var(--medium)' }}>•</span>
-                        <span style={{ fontSize: 13, lineHeight: 1.5 }}>{a}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {summary.recommended_steps?.length > 0 && (
-                  <div style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Recommended Next Steps</div>
-                    {summary.recommended_steps.map((s, i) => (
-                      <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 5 }}>
-                        <span style={{ color: 'var(--low)', fontWeight: 700 }}>{i + 1}.</span>
-                        <span style={{ fontSize: 13, lineHeight: 1.5 }}>{s}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="divider" />
-                <button className="btn btn-ghost btn-sm" style={{ width: '100%', justifyContent: 'center' }} onClick={() => navigate('/counselor/interventions')}>
-                  ← Back to Interventions
-                </button>
+              )}
+
+              {/* Transcript block (always shown) */}
+              <div style={{ marginTop: 6 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>Full Transcript</div>
+                <pre style={{ maxHeight: 420, overflowY: 'auto', background: 'var(--surface2)', padding: 10, borderRadius: 8, fontSize: 12, lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>
+                  {summary?.transcript || messages.map(m => `[${m.sender_role.toUpperCase()}] ${m.sender_name}: ${m.message}`).join('\n')}
+                </pre>
+                <div style={{ marginTop: 12 }}>
+                  <button className="btn btn-ghost btn-sm" style={{ width: '100%', justifyContent: 'center' }} onClick={() => navigate('/counselor/interventions')}>
+                    ← Back to Interventions
+                  </button>
+                </div>
               </div>
             </div>
-          )}
+          </div>
         </div>
       </main>
     </div>

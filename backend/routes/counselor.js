@@ -397,6 +397,92 @@ router.get('/predictions', async (req, res) => {
   }
 });
 
+// Diagnostic: GET /api/counselor/prediction/:id
+// Tries to return a single prediction by prediction _id or student_id (useful for debugging overrides)
+router.get('/prediction/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const mongoose = require('mongoose');
+    console.log('GET /api/counselor/prediction/:id called with', id);
+
+    let pred = null;
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      pred = await Prediction.findById(id);
+      if (pred) return res.json({ foundBy: '_id', prediction: pred });
+    }
+
+    pred = await Prediction.findOne({ student_id: id });
+    if (pred) return res.json({ foundBy: 'student_id', prediction: pred });
+
+    return res.status(404).json({ message: 'Prediction not found (tried _id and student_id)', tried: { paramId: id } });
+  } catch (err) {
+    console.error('DIAGNOSTIC PREDICTION GET ERROR:', err);
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// PUT /api/counselor/predictions/:id
+// Allows counselor to override risk level and add remarks for a prediction
+router.put('/predictions/:id', async (req, res) => {
+  try {
+    console.log('PUT /api/counselor/predictions/:id called with', { paramId: req.params.id, body: req.body, user: req.user?._id });
+    const { counselor_risk_level, counselor_remarks } = req.body;
+    const update = {
+      'counselor_override.risk_level': counselor_risk_level || null,
+      'counselor_override.remarks': counselor_remarks || '',
+      'counselor_override.counselor_id': req.user._id,
+      'counselor_override.updated_at': new Date()
+    };
+
+    // Try by ObjectId first; if not found, attempt to match by student_id (in case front-end passed a student id)
+    let pred = null;
+    const id = req.params.id;
+    const mongoose = require('mongoose');
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      console.log('Param looks like ObjectId, trying findByIdAndUpdate with id=', id);
+      pred = await Prediction.findByIdAndUpdate(id, { $set: update }, { new: true });
+      if (pred) console.log('Matched prediction by _id:', pred._id.toString());
+    }
+    if (!pred) {
+      console.log('Trying fallback: findOneAndUpdate by student_id using param id=', id);
+      pred = await Prediction.findOneAndUpdate({ student_id: id }, { $set: update }, { new: true });
+      if (pred) console.log('Matched prediction by student_id (param):', pred._id.toString());
+    }
+
+    // As a last resort, check body fields if provided (prediction_id or student_id)
+    if (!pred && req.body?.prediction_id) {
+      const pid = req.body.prediction_id;
+      console.log('Trying fallback: prediction_id in body=', pid);
+      if (mongoose.Types.ObjectId.isValid(pid)) {
+        pred = await Prediction.findByIdAndUpdate(pid, { $set: update }, { new: true });
+        if (pred) console.log('Matched prediction by prediction_id (body):', pred._id.toString());
+      }
+    }
+    if (!pred && req.body?.student_id) {
+      console.log('Trying fallback: student_id in body=', req.body.student_id);
+      pred = await Prediction.findOneAndUpdate({ student_id: req.body.student_id }, { $set: update }, { new: true });
+      if (pred) console.log('Matched prediction by student_id (body):', pred._id.toString());
+    }
+
+    if (!pred) {
+      console.warn('Prediction override failed: no matching prediction for param/body', { paramId: req.params.id, body: req.body });
+      return res.status(404).json({ message: 'Prediction not found (tried _id, student_id, and body fields)', tried: { paramId: req.params.id, body: req.body } });
+    }
+
+    await audit(req, 'PREDICTION', 'PREDICTION_COUNSELOR_OVERRIDE', {
+      prediction_id: req.params.id,
+      student_id: pred.student_id,
+      counselor_risk_level
+    });
+
+    res.json(pred);
+  } catch (err) {
+    console.error('PREDICTION OVERRIDE ERROR:', err);
+    await audit(req, 'PREDICTION', 'PREDICTION_COUNSELOR_OVERRIDE_FAILED', { prediction_id: req.params.id }, 'FAILURE', err.message);
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // GET /api/counselor/students
 router.get('/students', async (req, res) => {
   try {

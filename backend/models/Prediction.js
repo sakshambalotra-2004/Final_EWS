@@ -5,6 +5,13 @@ const predictionSchema = new mongoose.Schema({
   run_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PredictionRun', required: true },
   risk_level: { type: String, enum: ['high', 'medium', 'low'], required: true },
   risk_score: { type: Number, min: 0, max: 100, required: true },
+  // Counselor override: when a counselor manually adjusts risk or leaves remarks
+  counselor_override: {
+    risk_level: { type: String, enum: ['high', 'medium', 'low'], default: null },
+    remarks: { type: String, default: '' },
+    counselor_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    updated_at: { type: Date, default: null }
+  },
   features_used: {
     // ── Marks-derived ──────────────────────────────────────────────────
     attendance_avg:  Number,

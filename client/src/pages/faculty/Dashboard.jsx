@@ -181,8 +181,9 @@ export default function FacultyDashboard() {
           </div>
         )}
 
-        <div style={{ marginTop: 4 }}>
+        <div style={{ marginTop: 4, display: 'flex', gap: 8 }}>
           <a href="/faculty/marks" className="btn btn-primary">↑ Upload Marks</a>
+          <a href="/faculty/high-risk" className="btn btn-ghost">⚠️ High-risk Students</a>
         </div>
       </main>
     </div>

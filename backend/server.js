@@ -16,6 +16,10 @@ try {
 
 dotenv.config();
 
+// Log presence of important env vars (do not print secrets)
+console.log('ENV: PORT=' + (process.env.PORT || '5000') + ', NODE_ENV=' + (process.env.NODE_ENV || 'development'));
+console.log('ENV: GEMINI_API_KEY present=' + (!!process.env.GEMINI_API_KEY));
+
 const app        = express();
 const httpServer = createServer(app);
 
@@ -35,6 +39,7 @@ app.use('/api/counselor', require('./routes/counselor'));
 app.use('/api/student',   require('./routes/student'));
 app.use('/api/subjects',  require('./routes/subjects'));
 app.use('/api/chat',      require('./routes/chat'));       // ← NEW
+app.use('/api/reports',   require('./routes/reports'));
 
 // Health check
 app.get('/api/health', (req, res) => {

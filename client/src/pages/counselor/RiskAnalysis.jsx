@@ -11,14 +11,80 @@ export default function CounselorRiskAnalysis() {
   const [selected, setSelected] = useState(null);
   const [showIntervention, setShowIntervention] = useState(false);
   const [interventionForm, setInterventionForm] = useState({ type: INTERVENTION_TYPES[0], notes: '', scheduled_date: '' });
+  const [counselorRisk, setCounselorRisk] = useState('');
+  const [counselorRemarks, setCounselorRemarks] = useState('');
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+  const [selectedLoading, setSelectedLoading] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const load = () => API.get('/counselor/predictions').then(r => setPredictions(r.data)).catch(() => {}).finally(() => setLoading(false));
+  const load = async () => {
+    try {
+      const r = await API.get('/counselor/predictions');
+      setPredictions(r.data);
+      return r.data;
+    } catch (e) {
+      console.error('Failed to load predictions', e);
+      return [];
+    } finally {
+      setLoading(false);
+    }
+  };
   useEffect(() => { load(); }, []);
 
-  const filtered = predictions.filter(p => filter === 'all' || p.risk_level === filter);
+  const effectiveRisk = (p) => (p?.counselor_override?.risk_level || p?.risk_level || 'low');
+  const filtered = predictions.filter(p => filter === 'all' || effectiveRisk(p) === filter);
+
+  // When a prediction is selected, populate local override fields
+  useEffect(() => {
+    if (!selected) {
+      setCounselorRisk('');
+      setCounselorRemarks('');
+      return;
+    }
+
+    // Immediately clear local inputs so previous student's values don't appear while we fetch
+    setCounselorRisk('');
+    setCounselorRemarks('');
+
+    // Ensure we have the latest prediction from server (in case override was just saved elsewhere)
+    (async () => {
+      setSelectedLoading(true);
+      try {
+        const id = selected._id || selected.student_id;
+        const res = await API.get(`/counselor/prediction/${id}`);
+        const pred = res?.data?.prediction || res?.data;
+  if (pred) {
+          // Only replace selected if the document id changed or the override changed
+          try {
+            const predId = pred._id?.toString ? pred._id.toString() : pred._id;
+            const selId = selected._id?.toString ? selected._id.toString() : selected._id;
+            const overrideChanged = JSON.stringify(pred.counselor_override || {}) !== JSON.stringify(selected.counselor_override || {});
+            if (predId !== selId || overrideChanged) {
+              setSelected(pred);
+            }
+          } catch (cmpErr) {
+            // fallback: set selected
+            setSelected(pred);
+          }
+          const override = pred.counselor_override || {};
+          // populate only if override exists
+          setCounselorRisk(override.risk_level || '');
+          setCounselorRemarks(override.remarks || '');
+        } else {
+          // no server prediction found - keep inputs empty (do not reuse previous student's values)
+          setCounselorRisk('');
+          setCounselorRemarks('');
+        }
+      } catch (e) {
+        // on error, keep inputs empty to avoid showing stale values
+        setCounselorRisk('');
+        setCounselorRemarks('');
+      } finally {
+        setSelectedLoading(false);
+      }
+    })();
+  }, [selected]);
 
   const handleCreateIntervention = async () => {
     if (!selected) return;
@@ -54,7 +120,7 @@ export default function CounselorRiskAnalysis() {
               <button key={f} className={`tab ${filter === f ? 'active' : ''}`} style={{ flex: 'none', padding: '6px 14px' }} onClick={() => setFilter(f)}>
                 {f === 'all' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}
                 <span style={{ marginLeft: 6, fontFamily: 'var(--mono)', fontSize: 11, opacity: 0.7 }}>
-                  {f === 'all' ? predictions.length : predictions.filter(p => p.risk_level === f).length}
+                  {f === 'all' ? predictions.length : predictions.filter(p => effectiveRisk(p) === f).length}
                 </span>
               </button>
             ))}
@@ -76,8 +142,8 @@ export default function CounselorRiskAnalysis() {
                       <tr key={p._id} onClick={() => setSelected(p === selected ? null : p)} style={{ background: selected?._id === p._id ? 'var(--surface2)' : '' }}>
                         <td style={{ fontWeight: 500 }}>{p.student?.name || p.student_id}</td>
                         <td><span className="tag">{p.student_id}</span></td>
-                        <td><span className={`risk-badge risk-${p.risk_level}`}>{p.risk_level}</span></td>
-                        <td style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: p.risk_level === 'high' ? 'var(--high)' : p.risk_level === 'medium' ? 'var(--medium)' : 'var(--low)' }}>
+                        <td><span className={`risk-badge risk-${effectiveRisk(p)}`}>{effectiveRisk(p)}</span></td>
+                        <td style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: effectiveRisk(p) === 'high' ? 'var(--high)' : effectiveRisk(p) === 'medium' ? 'var(--medium)' : 'var(--low)' }}>
                           {p.risk_score}
                         </td>
                         <td style={{ fontFamily: 'var(--mono)', color: (p.features_used?.attendance_avg || 0) < 75 ? 'var(--high)' : '' }}>
@@ -102,11 +168,11 @@ export default function CounselorRiskAnalysis() {
                   <div style={{ fontWeight: 700, fontSize: 15 }}>{selected.student?.name || selected.student_id}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{selected.student_id} · Sem {selected.features_used?.semester}</div>
                 </div>
-                <span className={`risk-badge risk-${selected.risk_level}`}>{selected.risk_level}</span>
+                <span className={`risk-badge risk-${effectiveRisk(selected)}`}>{effectiveRisk(selected)}</span>
               </div>
 
               <div style={{ textAlign: 'center', padding: '16px 0', marginBottom: 16, background: 'var(--surface2)', borderRadius: 8 }}>
-                <div style={{ fontSize: 42, fontWeight: 800, fontFamily: 'var(--mono)', color: selected.risk_level === 'high' ? 'var(--high)' : selected.risk_level === 'medium' ? 'var(--medium)' : 'var(--low)' }}>
+                <div style={{ fontSize: 42, fontWeight: 800, fontFamily: 'var(--mono)', color: effectiveRisk(selected) === 'high' ? 'var(--high)' : effectiveRisk(selected) === 'medium' ? 'var(--medium)' : 'var(--low)' }}>
                   {selected.risk_score}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Risk Score</div>
@@ -141,6 +207,48 @@ export default function CounselorRiskAnalysis() {
               >
                 + Create Intervention
               </button>
+              
+              <div style={{ marginTop: 12 }}>
+                <div className="form-group">
+                  <label className="form-label">Counselor Override Risk</label>
+                  <select className="form-select" value={counselorRisk} onChange={e => setCounselorRisk(e.target.value)}>
+                    <option value="">-- Keep model value --</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Counselor Remarks</label>
+                  <textarea className="form-textarea" placeholder="Add notes or remarks about this student's risk" value={counselorRemarks} onChange={e => setCounselorRemarks(e.target.value)} />
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                  <button className="btn btn-ghost" onClick={() => { setCounselorRisk(selected.counselor_override?.risk_level || ''); setCounselorRemarks(selected.counselor_override?.remarks || ''); }} disabled={selectedLoading}>Reset</button>
+                  <button
+                    className="btn btn-primary"
+                    onClick={async () => {
+                      if (!selected) return;
+                      setSaving(true);
+                      try {
+                        // Use student_id in URL to ensure backend can match either by student_id or prediction _id
+                        await API.put(`/counselor/predictions/${selected.student_id}`, { counselor_risk_level: counselorRisk || null, counselor_remarks: counselorRemarks, prediction_id: selected._id, student_id: selected.student_id });
+                        setSuccessMsg('Saved counselor notes & override');
+                        // refresh list and point selected to updated item
+                        const fresh = await load();
+                        const newSel = fresh.find(p => p._id === selected._id) || fresh.find(p => p.student_id === selected.student_id);
+                        setSelected(newSel || null);
+                        setTimeout(() => setSuccessMsg(''), 3000);
+                      } catch (err) { console.error(err); }
+                      finally { setSaving(false); }
+                    }}
+                    disabled={saving || selectedLoading}
+                    >
+                    {saving ? 'Saving...' : 'Save Override'}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>

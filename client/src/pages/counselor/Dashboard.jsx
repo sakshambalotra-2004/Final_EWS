@@ -65,15 +65,21 @@ export default function CounselorDashboard() {
         <div className="card" style={{ marginBottom: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
             <div className="card-title" style={{ margin: 0 }}>Faculty Data Readiness</div>
-            {status?.ready ? (
-              <button className="btn btn-primary" onClick={() => navigate('/counselor/predict')}>
-                ⚡ Generate Prediction
+            <div style={{ display: 'flex', gap: 8 }}>
+              {status?.ready ? (
+                <button className="btn btn-primary" onClick={() => navigate('/counselor/predict')}>
+                  ⚡ Generate Prediction
+                </button>
+              ) : (
+                <button className="btn btn-ghost" disabled title="Waiting for all faculty submissions">
+                  ⚡ Generate Prediction
+                </button>
+              )}
+
+              <button className="btn btn-ghost" onClick={() => navigate('/counselor/report')}>
+                📄 Generate Report
               </button>
-            ) : (
-              <button className="btn btn-ghost" disabled title="Waiting for all faculty submissions">
-                ⚡ Generate Prediction
-              </button>
-            )}
+            </div>
           </div>
 
           {!status?.ready && status?.totalFaculty > 0 && (

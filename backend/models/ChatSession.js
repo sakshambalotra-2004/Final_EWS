@@ -32,7 +32,17 @@ const chatSessionSchema = new mongoose.Schema({
     emotional_state:     { type: String,   default: null },
     recommended_steps:   { type: [String], default: [] },
     overall_summary:     { type: String,   default: null },
+    transcript:          { type: String,   default: null },
+    generated_by:        { type: String,   default: null },
     generated_at:        { type: Date,     default: null }
+    ,
+    // Manual summary entered by a counselor (overrides AI summary when present)
+    manual: {
+      text:         { type: String, default: null },
+      counselor_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      counselor_name: { type: String, default: null },
+      created_at:   { type: Date, default: null }
+    }
   },
 
   started_at: { type: Date, default: Date.now },

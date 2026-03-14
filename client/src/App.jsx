@@ -20,6 +20,9 @@ import CounselorInterventions from './pages/counselor/Interventions';
 import CounselorSessions from './pages/counselor/CounselorSessions';
 import CounselorChat from './pages/counselor/CounselorChat';
 import ChatTranscript from './pages/counselor/ChatTranscript';
+import CounselorReport from './pages/counselor/CounselorReport';
+import AdminReport from './pages/admin/AdminReport';
+import FacultyHighRisk from './pages/faculty/FacultyHighRisk';
 
 import StudentDashboard from './pages/student/Dashboard';
 import StudentProgress from './pages/student/MyProgress';
@@ -57,11 +60,13 @@ export default function App() {
           <Route path="/admin/users" element={<ProtectedRoute roles={['admin']}><AdminUsers /></ProtectedRoute>} />
           <Route path="/admin/subjects" element={<ProtectedRoute roles={['admin']}><AdminSubjects /></ProtectedRoute>} />
           <Route path="/admin/analytics" element={<ProtectedRoute roles={['admin']}><AdminAnalytics /></ProtectedRoute>} />
+          <Route path="/admin/report" element={<ProtectedRoute roles={['admin']}><AdminReport /></ProtectedRoute>} />
 
           {/* Faculty */}
           <Route path="/faculty" element={<ProtectedRoute roles={['faculty']}><FacultyDashboard /></ProtectedRoute>} />
           <Route path="/faculty/marks" element={<ProtectedRoute roles={['faculty']}><FacultyUploadMarks /></ProtectedRoute>} />
           <Route path="/faculty/behavior" element={<ProtectedRoute roles={['faculty']}><FacultyBehavior /></ProtectedRoute>} />
+          <Route path="/faculty/high-risk" element={<ProtectedRoute roles={['faculty']}><FacultyHighRisk /></ProtectedRoute>} />
 
           {/* Counselor */}
           <Route path="/counselor" element={<ProtectedRoute roles={['counselor']}><CounselorDashboard /></ProtectedRoute>} />
@@ -69,7 +74,9 @@ export default function App() {
           <Route path="/counselor/risk" element={<ProtectedRoute roles={['counselor']}><CounselorRiskAnalysis /></ProtectedRoute>} />
           <Route path="/counselor/interventions" element={<ProtectedRoute roles={['counselor']}><CounselorInterventions /></ProtectedRoute>} />
           <Route path="/counselor/sessions" element={<ProtectedRoute roles={['counselor']}><CounselorSessions /></ProtectedRoute>} />
-          <Route path="/counselor/chat/history/:session_request_id" element={<ProtectedRoute roles={['counselor']}><ChatTranscript /></ProtectedRoute>} />
+          <Route path="/counselor/report" element={<ProtectedRoute roles={['counselor']}><CounselorReport /></ProtectedRoute>} />
+          <Route path="/counselor/chat/history/:intervention_id" element={<ProtectedRoute roles={['counselor']}><ChatTranscript /></ProtectedRoute>} />
+          <Route path="/counselor/chat/session/:session_id" element={<ProtectedRoute roles={['counselor']}><ChatTranscript /></ProtectedRoute>} />
           <Route path="/counselor/chat/:session_id" element={<ProtectedRoute roles={['counselor']}><CounselorChat /></ProtectedRoute>} />
 
           {/* Student */}

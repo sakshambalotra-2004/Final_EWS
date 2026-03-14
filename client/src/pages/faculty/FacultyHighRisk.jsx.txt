@@ -1,0 +1,249 @@
+// client/src/pages/faculty/HighRiskStudents.jsx
+import { useState, useEffect } from 'react';
+import Sidebar from '../../components/Sidebar';
+import { API } from '../../context/AuthContext';
+
+const RISK_CONFIG = {
+  high:    { color: 'var(--high)',   bg: 'var(--high-bg)',   badge: 'risk-high',   label: 'High' },
+  medium:  { color: 'var(--medium)', bg: 'var(--medium-bg)', badge: 'risk-medium', label: 'Med' },
+  low:     { color: 'var(--low)',    bg: 'var(--low-bg)',    badge: 'risk-low',    label: 'Safe' },
+  unknown: { color: 'var(--text-muted)', bg: 'var(--surface2)', badge: '', label: '—' },
+};
+
+function Pill({ val, warn, label }) {
+  const color = val === null ? 'var(--text-muted)' : val < warn ? 'var(--high)' : val < warn * 1.15 ? 'var(--medium)' : 'var(--low)';
+  return (
+    <div style={{ textAlign: 'center' }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color }}>
+        {val !== null ? `${val}%` : '—'}
+      </div>
+      <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{label}</div>
+    </div>
+  );
+}
+
+function SubjectSection({ subj, defaultExpanded }) {
+  const [open, setOpen] = useState(defaultExpanded);
+  const [filter, setFilter] = useState('all'); // all | high | medium | at_risk
+
+  const cfg = subj;
+  const filtered = (subj.students || []).filter(s => {
+    if (filter === 'high')    return s.risk_level === 'high';
+    if (filter === 'medium')  return s.risk_level === 'medium' || s.risk_level === 'high';
+    if (filter === 'at_risk') return s.at_risk_in_subject;
+    return true;
+  });
+
+  const highPct = subj.total_students > 0 ? Math.round((subj.high_risk / subj.total_students) * 100) : 0;
+
+  return (
+    <div className="card" style={{ marginBottom: 14 }}>
+      {/* Subject header */}
+      <div
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', userSelect: 'none' }}
+        onClick={() => setOpen(!open)}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{subj.subject_name}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{subj.subject_code}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{subj.total_students} students</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {subj.high_risk > 0 && (
+            <span className="risk-badge risk-high" style={{ fontSize: 11 }}>
+              🔴 {subj.high_risk} high risk
+            </span>
+          )}
+          {subj.at_risk_in_subject > 0 && (
+            <span className="risk-badge risk-medium" style={{ fontSize: 11 }}>
+              ⚠️ {subj.at_risk_in_subject} failing subject
+            </span>
+          )}
+          <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>{open ? '▲' : '▼'}</span>
+        </div>
+      </div>
+
+      {open && (
+        <div style={{ marginTop: 14 }}>
+          {/* Mini filter bar */}
+          <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+            {[
+              { key: 'all',      label: `All (${subj.students?.length})` },
+              { key: 'high',     label: `High Risk (${subj.high_risk})` },
+              { key: 'medium',   label: `High+Med (${subj.high_risk + subj.medium_risk})` },
+              { key: 'at_risk',  label: `Failing Subject (${subj.at_risk_in_subject})` },
+            ].map(({ key, label }) => (
+              <button
+                key={key}
+                onClick={() => setFilter(key)}
+                className={`btn btn-sm ${filter === key ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ fontSize: 11 }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Table header */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: '2fr 1fr 80px 80px 80px 80px 90px',
+            gap: 8, padding: '6px 8px',
+            fontSize: 10, fontWeight: 600, color: 'var(--text-muted)',
+            textTransform: 'uppercase', letterSpacing: 0.5,
+            borderBottom: '1px solid var(--border)', marginBottom: 4
+          }}>
+            <span>Student</span>
+            <span>Risk</span>
+            <span style={{ textAlign: 'center' }}>Attend.</span>
+            <span style={{ textAlign: 'center' }}>CA</span>
+            <span style={{ textAlign: 'center' }}>Midterm</span>
+            <span style={{ textAlign: 'center' }}>CGPA</span>
+            <span style={{ textAlign: 'center' }}>Status</span>
+          </div>
+
+          {filtered.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: 13 }}>
+              No students match this filter.
+            </div>
+          )}
+
+          {filtered.map(s => {
+            const cfg = RISK_CONFIG[s.risk_level] || RISK_CONFIG.unknown;
+            return (
+              <div
+                key={s.student_id}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '2fr 1fr 80px 80px 80px 80px 90px',
+                  gap: 8, padding: '8px',
+                  borderRadius: 6,
+                  background: s.at_risk_in_subject ? 'rgba(239,68,68,0.04)' : 'transparent',
+                  borderBottom: '1px solid var(--border)',
+                  alignItems: 'center',
+                }}
+              >
+                {/* Name + ID */}
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 500 }}>{s.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.student_id} · Sem {s.semester}</div>
+                </div>
+
+                {/* Risk badge */}
+                <div>
+                  <span
+                    className={`risk-badge ${cfg.badge}`}
+                    style={{ fontSize: 10 }}
+                  >
+                    {cfg.label} {s.risk_score !== null ? `(${Math.round(s.risk_score)})` : ''}
+                  </span>
+                </div>
+
+                {/* Metrics */}
+                <Pill val={s.attendance_pct} warn={75} label="Attend" />
+                <Pill val={s.ca_pct}         warn={40} label="CA" />
+                <Pill val={s.midterm_pct}    warn={40} label="Midterm" />
+
+                {/* CGPA */}
+                <div style={{ textAlign: 'center' }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: s.past_cgpa < 5 ? 'var(--high)' : s.past_cgpa < 7 ? 'var(--medium)' : 'var(--low)' }}>
+                    {s.past_cgpa}
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>CGPA</div>
+                </div>
+
+                {/* Subject status */}
+                <div style={{ textAlign: 'center' }}>
+                  {s.at_risk_in_subject ? (
+                    <span style={{ fontSize: 10, color: 'var(--high)', fontWeight: 600, background: 'var(--high-bg)', padding: '2px 8px', borderRadius: 20 }}>
+                      ⚠ At Risk
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 10, color: 'var(--low)', background: 'var(--low-bg)', padding: '2px 8px', borderRadius: 20 }}>
+                      ✓ OK
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function FacultyHighRisk() {
+  const [data, setData]       = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState('');
+  const [search, setSearch]   = useState('');
+
+  useEffect(() => {
+    API.get('/reports/faculty/high-risk')
+      .then(r => setData(r.data))
+      .catch(e => setError(e.response?.data?.message || 'Failed to load data'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const subjects = data?.subjects || [];
+  const totalHigh    = subjects.reduce((s, x) => s + (x.high_risk || 0), 0);
+  const totalAtRisk  = subjects.reduce((s, x) => s + (x.at_risk_in_subject || 0), 0);
+  const totalStudents = subjects.reduce((s, x) => s + (x.total_students || 0), 0);
+
+  return (
+    <div className="app-layout">
+      <Sidebar />
+      <main className="main-content fade-in">
+
+        <div className="page-header-row" style={{ marginBottom: 20 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>High Risk Students</h2>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+              {subjects.length} subject{subjects.length !== 1 ? 's' : ''} · Risk data from latest prediction run
+            </p>
+          </div>
+        </div>
+
+        {error && <div className="alert alert-danger">{error}</div>}
+        {loading && <div className="spinner" />}
+
+        {!loading && data && (
+          <>
+            {/* Summary row */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
+              {[
+                { label: 'Students (your subjects)', value: totalStudents,  color: 'var(--accent)' },
+                { label: 'High Risk (system-wide)',  value: totalHigh,      color: 'var(--high)' },
+                { label: 'Failing Your Subject',      value: totalAtRisk,    color: 'var(--medium)' },
+                { label: 'Subjects',                  value: subjects.length, color: 'var(--text-muted)' },
+              ].map(({ label, value, color }) => (
+                <div key={label} className="card" style={{ padding: '14px', textAlign: 'center' }}>
+                  <div style={{ fontSize: 26, fontWeight: 700, color }}>{value}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>{label}</div>
+                </div>
+              ))}
+            </div>
+
+            {subjects.length === 0 ? (
+              <div className="empty-state card">
+                <div style={{ fontSize: 32 }}>📚</div>
+                <p style={{ marginTop: 12, fontSize: 13, color: 'var(--text-muted)' }}>
+                  No subjects assigned to you yet.
+                </p>
+              </div>
+            ) : (
+              subjects.map((subj, i) => (
+                <SubjectSection
+                  key={subj.subject_code}
+                  subj={subj}
+                  defaultExpanded={i === 0}
+                />
+              ))
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
